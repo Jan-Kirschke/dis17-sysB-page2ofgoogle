@@ -164,3 +164,11 @@ data/*
 
 # ignore local sqlite database
 web/data-dev.sqlite
+
+# model caches and generated artifacts
+models/
+hf_cache/
+runs/
+*.zip
+splade_cache/
+elasticsearch-*/

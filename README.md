@@ -1,3 +1,46 @@
+# System B: hybrid-neural search
+
+Team Page 2 of Google (`page2ofgoogle`), DIS17.1. BM25 (fields and analyzer of System A) and SPLADE (`naver/splade-cocondenser-ensembledistil`) fused with reciprocal rank fusion. Cross-encoder re-ranking is an optional extension and off by default (`cross_encoder` in `config.json`).
+
+## Data
+
+Put the files into `data/`, or point `COLLECTION_PATH` in `.env` to a folder outside the repository. The other files are looked up next to the collection. `.trec` and `.trec.gz` both work.
+
+| File | Needed for | Source |
+| --- | --- | --- |
+| `collection.trec` or `collection.trec.gz` | everything | [Hugging Face](https://huggingface.co/datasets/trec-product-search/Product-Search-Corpus-v0.1/resolve/main/data/trec/collection.trec.gz) |
+| `product_catalogue_esci.jsonl` | brand, colour, bullet points | [Sciebo](https://th-koeln.sciebo.de/s/9qXXfBRpts3NgSA) |
+| `product_metadata.jsonl.gz` | category | `python fetch_categories.py` (streams 2.8 GB, stores about 30 MB) |
+| `qid2query.tsv` | experiments | [Hugging Face](https://huggingface.co/datasets/trec-product-search/Product-Search-Corpus-v0.1/resolve/main/data/qid2query.tsv) |
+| `product-search-dev.qrels` | experiments | Moodle |
+
+The service also starts with the collection alone, but the reported results need the catalogue and the categories.
+
+## Run
+
+```bash
+pip install -r requirements.txt  # or: pip install -e ".[dev]"
+cp .env.example .env
+python app.py                    # then open http://localhost:8000/index once
+python create_run_file.py queries.tsv runs/page2ofgoogle_sysB_hybrid.txt page2ofgoogle_sysB_hybrid
+python validate_run.py runs/page2ofgoogle_sysB_hybrid.txt --queries queries.tsv
+```
+
+On Windows, `create_run_file.py` is much faster with `--service_url http://127.0.0.1:8000`, because `localhost` resolves slowly. Install PyTorch with GPU support first: `pip install torch --index-url https://download.pytorch.org/whl/cu126`. Building the index encodes every product with SPLADE. This takes about an hour for the full corpus on an RTX 3060 and is not practical without a GPU. Finished parts are kept in `splade_cache/` next to the collection, so an interrupted run continues. With a complete `splade_cache/` folder, the index is built without a GPU; searching only encodes the query and runs well on a CPU.
+
+Experiments need the `dev` extra and log to `runs/experiments.jsonl`:
+
+```bash
+python indexing.py
+python indexing.py --baseline    # Assignment 1 baseline
+python experiments.py            # baseline, BM25, SPLADE, RRF, run file
+python experiments.py --cross-encoder
+```
+
+`test_ranking_offline_response_is_run_file_ready[params0]` fails in the unchanged template too: it expects `b_online` to default to false, `app.py` defaults to true.
+
+---
+
 # E-commerce Search Engine Project
 
 This repository is the starting point (template) for your search engine. It provides a small web service (REST API) built with [FastAPI](https://fastapi.tiangolo.com/) that talks to an [Elasticsearch](https://www.elastic.co/elasticsearch) instance. **You have to implement the indexing and the search logic yourself**: look for the `TODO` comments in [`app.py`](./app.py).

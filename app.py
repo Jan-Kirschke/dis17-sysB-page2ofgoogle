@@ -8,37 +8,24 @@ Usage:
     uvicorn app:app --host 0.0.0.0 --port 8000 --reload
 """
 
-import os
 from pathlib import Path
-from typing import Annotated, Any, Dict
+from typing import Annotated
 
 import uvicorn
 import yaml
-from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from starlette import status
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
+import search
+from data import COLLECTION_PATH
+from indexing import build_index
 from models import RetrievalResponse, RunRetrievalResponse
-from elasticsearch import Elasticsearch
-
-load_dotenv()
 
 CONFIG_PATH = Path(__file__).parent / "config" / "api-conf.yaml"
 
 
-def load_config(path: Path) -> Dict[str, Any]:
-    """Loads the API configuration from a YAML file.
-
-    Args:
-        path: YAML file path.
-
-    Raises:
-        FileNotFoundError: If the YAML file does not exist.
-
-    Returns:
-        A dictionary containing the API configuration.
-    """
+def load_config(path):
     if not path.is_file():
         raise FileNotFoundError(f"Configuration file not found: {path}")
 
@@ -61,19 +48,12 @@ app = FastAPI(
     openapi_url=config["docs"]["openapi_json"],
 )
 
-API_KEY = os.environ.get("ELASTICSEARCH_API_KEY")
-ES_URL = os.environ.get("ELASTICSEARCH_URL", "http://localhost:9200")
-if API_KEY:
-    es_client = Elasticsearch(ES_URL, headers={"X-API-Key": API_KEY})
-else:
-    es_client = Elasticsearch(ES_URL)
-    
-ES_INDEX_NAME = os.environ.get("INDEX_NAME", "products")
-ES_COLLECTION_PATH = os.environ.get("COLLECTION_PATH", "data/collection.trec")
+es_client = search.connect()
+ES_INDEX_NAME = search.INDEX_NAME
 
 
 @app.get("/", include_in_schema=False)
-def redirect_to_docs() -> RedirectResponse:
+def redirect_to_docs():
     """Redirects the root path to the Swagger UI."""
     return RedirectResponse(
         url=config["docs"]["swagger_ui"], status_code=status.HTTP_302_FOUND
@@ -81,13 +61,13 @@ def redirect_to_docs() -> RedirectResponse:
 
 
 @app.get("/health", **config["endpoints"]["health"])
-def test() -> PlainTextResponse:
+def test():
     """Checks if the service is running."""
     return PlainTextResponse("Service is running!")
 
 
 @app.get("/index", **config["endpoints"]["index"])
-def index() -> PlainTextResponse:
+def index():
     """Triggers (re)indexing of all documents."""
     if not es_client.ping():
         raise HTTPException(
@@ -95,20 +75,21 @@ def index() -> PlainTextResponse:
             detail="Elasticsearch is not reachable. Check the URL in the environment variables.",
         )
 
-    if not os.path.exists(ES_COLLECTION_PATH):
+    if not COLLECTION_PATH.exists():
         raise HTTPException(
             status_code=404,
             detail="Collection file not found. Check the COLLECTION_PATH environment variable.",
         )
 
-    # TODO: Implement the actual indexing logic here.
-    return PlainTextResponse(
-        "No documents indexed yet. Implement the indexing logic in the /index endpoint and change this message.",
-        status_code=status.HTTP_200_OK,
-    )
+    count = build_index(es_client, ES_INDEX_NAME)
+    return PlainTextResponse(f"Indexing done! {count} products indexed.")
 
 
-@app.get("/ranking", **config["endpoints"]["ranking"])
+@app.get(
+    "/ranking",
+    response_model=RetrievalResponse | RunRetrievalResponse,
+    **config["endpoints"]["ranking"],
+)
 def retrieve(
     query: Annotated[
         str,
@@ -118,7 +99,7 @@ def retrieve(
         bool,
         Query(description="If true, return SERP for online search.", examples=[True]),
     ] = True,
-) -> RetrievalResponse | RunRetrievalResponse:
+):
     """Retrieves ranked results for a query."""
     if not es_client.ping():
         raise HTTPException(
@@ -129,12 +110,15 @@ def retrieve(
     if not es_client.indices.exists(index=ES_INDEX_NAME):
         raise HTTPException(status_code=404, detail="Index not found.")
 
-    # TODO: Implement the actual search logic here.
-    results = []  # TODO: Replace with actual search results from Elasticsearch.
+    ranking = search.search(es_client, ES_INDEX_NAME, query)
+    results = search.strictly_decreasing(ranking)
 
     if b_online:
-        return RetrievalResponse(itemlist=results, num_found=len(results))
-    return RunRetrievalResponse(doc_list=results)
+        itemlist = [docid for docid, _ in results]
+        return RetrievalResponse(itemlist=itemlist, num_found=len(itemlist))
+    return RunRetrievalResponse(
+        doc_list=[(docid, rank, score) for rank, (docid, score) in enumerate(results, 1)]
+    )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,25 @@
+{
+  "fields": {
+    "title": 5,
+    "title.exact": 3,
+    "brand": 0.25,
+    "colour": 0.5,
+    "category": 1,
+    "bullet_points": 0.5,
+    "description": 1
+  },
+  "similarity": {
+    "title": {"k1": 0.3, "b": 0.75},
+    "brand": {"k1": 0.3, "b": 0.75},
+    "colour": {"k1": 0.3, "b": 0.2},
+    "category": {"k1": 1.6, "b": 0.75},
+    "bullet_points": {"k1": 0.6, "b": 0.6},
+    "description": {"k1": 1.2, "b": 0.6}
+  },
+  "splade_model": "naver/splade-cocondenser-ensembledistil",
+  "branch_depth": 500,
+  "rrf_k": 5,
+  "depth": 100,
+  "cross_encoder": false,
+  "cross_encoder_model": "cross-encoder/ms-marco-MiniLM-L6-v2"
+}
